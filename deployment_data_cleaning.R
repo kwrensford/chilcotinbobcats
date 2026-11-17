@@ -27,6 +27,7 @@ library(spOccupancy)
 library(ClimateNAr)
 library(ubms)
 library(data.table)
+library(purrr)
 
 files <- list.files("~/chilcotin_bobcats/data/deployment_data", pattern = "csv$", full.names = TRUE)
 
@@ -34,37 +35,30 @@ deploy_list <- lapply(files, read.csv)
 
 names(deploy_list) <- gsub("\\D", "", basename(files))
 
-#Format date/time
-
-all_detections$date.time <- parse_date_time(
-  all_detections$date.time,
-  orders = c("mdy HMS", "mdy HM", "mdy"),
-  tz = "Canada/Pacific"
-)
-
 #Clean Deployment CSV's
 read_deploy <- function(file) {
   
-  # Read raw CSV with fill=TRUE so rows align
   raw <- read.csv(file, header = FALSE, fill = TRUE, stringsAsFactors = FALSE)
   
-  # Row 1: date names (for date columns)
-  # Row 2: metadata names (for metadata columns)
-  
-  # Identify date columns: row 1 matches YYYY-MM-DD
+  # Identify date columns
   is_date <- grepl("^\\d{4}-\\d{2}-\\d{2}$", raw[1, ])
   
-  # Build final column names:
-  # - date columns get row 1 names
-  # - metadata columns get row 2 names
+  # Build column names
   final_names <- ifelse(is_date, raw[1, ], raw[2, ])
   
-  # Drop first two rows
-  df <- raw[-c(1, 2), ]
+  # Extract the real station name (Camera column)
+  station_name <- raw[3, 1]   # ONLY column 1
+  
+  # Drop first 3 rows
+  df <- raw[-c(1, 2, 3), ]
   names(df) <- final_names
+  
+  # Add station column (repeat for each row)
+  df$station <- station_name
   
   df
 }
+
 
 deploy_list <- lapply(files, read_deploy)
 names(deploy_list) <- gsub("\\D", "", basename(files))   # extract year
@@ -89,8 +83,10 @@ get_start_end <- function(df, year) {
       year = year
     ) %>%
     ungroup() %>%
-    select(Station, year, start_date, end_date)
+    select(Camera, year, start_date, end_date) %>%
+    rename(station = Camera)
 }
+
 
 results <- imap_dfr(deploy_list, ~ get_start_end(.x, .y))
 
